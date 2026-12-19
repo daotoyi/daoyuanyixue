@@ -110,3 +110,10 @@
 - 素材压缩默认：Pillow `ImageOps.exif_transpose` → RGB → 长边≤1600 `LANCZOS` → JPEG q80 optimize/progressive；源目录只读，压缩图写同步目录产品子目录
 - 产品分组不确定时按图片内容推断并在交付时列出待确认项(如画扇=朱砂符扇/道德经书法扇/扇盒扇套)
 
+## 私有桶商品图铁律 (v2.2.23)
+- 云存储桶私有读: `*.tcb.qcloud.la/...` 直链一律 403; **禁止把 `cloud://` fileID replace 成 636c 直链存库**(上传必须存 fileID)。
+- 商品图读取统一走 `src/api/api.js` `_fixProduct/_fixProductList`(async, 批量 `app.fileUrl` 签名; 显示用 `images`, 原值在 `_rawImages/_rawImage`)。购物车/订单/足迹/收藏入库必须取 `_rawImages[0]`; 否则会存进过期的临时签名 URL。
+- 后台 dashboard 的 adminList 是原始数据(不过 _fixProduct): 表单预览 `productImgMap`+`productImgSrc(u)`, 列表缩略图 `resolveProductThumbs`→`p._thumb`。
+- 遗留同类 bug: `uploadCourseCover` 仍写 636c 直链(线上课程11封面403); `uploadCourseVideo` 靠 getCourse `signVideoUrl` 兜底。
+- 部署出现「execution attempt 不存在或已关闭」= daemon 会话失效, `mcporter daemon restart` 重跑; deploy 脚本失败也会打印 ✅, 必须看返回体+curl 校验。
+
