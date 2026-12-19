@@ -114,7 +114,7 @@
 - 云存储桶私有读: `*.tcb.qcloud.la/...` 直链一律 403; **禁止把 `cloud://` fileID replace 成 636c 直链存库**(上传必须存 fileID)。
 - 商品图读取统一走 `src/api/api.js` `_fixProduct/_fixProductList`(async, 批量 `app.fileUrl` 签名; 显示用 `images`, 原值在 `_rawImages/_rawImage`)。购物车/订单/足迹/收藏入库必须取 `_rawImages[0]`; 否则会存进过期的临时签名 URL。
 - 后台 dashboard 的 adminList 是原始数据(不过 _fixProduct): 表单预览 `productImgMap`+`productImgSrc(u)`, 列表缩略图 `resolveProductThumbs`→`p._thumb`。
-- 遗留同类 bug: `uploadCourseCover` 仍写 636c 直链(线上课程11封面403); `uploadCourseVideo` 靠 getCourse `signVideoUrl` 兜底。
+- 2026-12-19 v2.2.25 起已全量清零: 课程封面/课程单视频/分片视频上传均改存 cloud://; 云函数 listCourses/getCourse/myCourses 封面签名 + signVideoUrl/signCloudUrls 支持 cloud:// 与旧直链; 课程数据已迁移 85 视频+1 封面。src 内 `tcb.qcloud.la` 直链替换应恒为 0 处(改上传先 grep 确认)。
 - 部署出现「execution attempt 不存在或已关闭」= daemon 会话失效, `mcporter daemon restart` 重跑; deploy 脚本失败也会打印 ✅, 必须看返回体+curl 校验。
 - **旧直链兜底 (v2.2.24)**: 旧端/缓存上传仍会写入 `636c-*.tcb.qcloud.la` 直链; `api.js _normCloudSrc` 和 `avatar.js normalizeCloudSrc` 把 `https?://<bucket>.tcb.qcloud.la/<path>` 还原为 `cloud://cloud1-d8gs2k9m311f7272f.<bucket>/<path>`(已带 `?sign=` 的签名 URL 原样保留), `_fixImg/resolveCloudUrl/resolveCloudList/resolveOrderImages` 均先归一化。新数据仍要求存 `cloud://`。
 
