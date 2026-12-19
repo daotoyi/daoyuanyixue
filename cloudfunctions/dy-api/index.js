@@ -158,20 +158,53 @@ async function listCourses(data) {
   const list = res.data.filter((c) => c.status !== false && c.status !== 'off')
   // 课时数始终以实际 episodes 条数为准, 避免手工 lessons_count 过期导致显示不符 (2026-09-09)
   list.forEach((c) => { c.lessons_count = Array.isArray(c.episodes) ? c.episodes.length : 0 })
+  // 封面签名: cloud:// 或历史 636c 直链 → 临时可访问 URL (只影响返回数据, 不改库)
+  const signedCovers = await signCloudUrls(list.map((c) => c.cover))
+  list.forEach((c, i) => { if (signedCovers[i]) c.cover = signedCovers[i] })
   return ok(list)
 }
 
-/* 云存储私有读: 将课时视频 CDN URL 转成管理端签名的临时下载 URL (前端直接可播, 不依赖前端登录态) */
+/* 云存储地址(fileID / 历史 tcb.qcloud.la 直链) → cloud:// fileID; 非云存储/已签名 URL 返回 '' */
+function _toCloudFileId(url) {
+  if (!url || typeof url !== 'string') return ''
+  if (/[?&]sign=/.test(url)) return ''
+  if (url.indexOf('cloud://') === 0) return url
+  if (url.indexOf('tcb.qcloud.la') !== -1) {
+    const m = url.match(/^https:\/\/[^/]+\.tcb\.qcloud\.la\/([^?#]+)$/)
+    if (m) return `cloud://${COURSE_STORAGE_ENV}.${COURSE_STORAGE_BUCKET}/${decodeURIComponent(m[1])}`
+  }
+  return ''
+}
+/* 批量把云存储地址换签名 URL (cloud:// 与历史直链都支持; 其它原样返回) */
+async function signCloudUrls(urls) {
+  const arr = Array.isArray(urls) ? urls : []
+  const ids = []
+  arr.forEach((u) => { const fid = _toCloudFileId(u); if (fid) ids.push(fid) })
+  if (!ids.length) return arr.slice()
+  const map = {}
+  try {
+    const res = await app.getTempFileURL({ fileList: [...new Set(ids)] })
+    ;((res && res.fileList) || []).forEach((f) => {
+      if (!f) return
+      const u = f.tempFileURL || f.download_url || ''
+      if (u && f.fileID) map[f.fileID] = u
+    })
+  } catch (e) {
+    return arr.slice()
+  }
+  return arr.map((u) => {
+    const fid = _toCloudFileId(u)
+    return (fid && map[fid]) || u
+  })
+}
+/* 云存储私有读: 将课时视频地址(fileID 或历史 CDN 直链) 转成管理端签名的临时可访问 URL */
 const COURSE_STORAGE_ENV = 'cloud1-d8gs2k9m311f7272f'
 const COURSE_STORAGE_BUCKET = '636c-cloud1-d8gs2k9m311f7272f'
 async function signVideoUrl(url) {
-  if (!url || typeof url !== 'string' || url.indexOf('tcb.qcloud.la') === -1) return url
+  const fid = _toCloudFileId(url)
+  if (!fid) return url
   try {
-    const m = url.match(/https:\/\/[^/]+\.tcb\.qcloud\.la\/(.+)$/)
-    if (!m) return url
-    const cloudPath = decodeURIComponent(m[1])
-    const fileID = `cloud://${COURSE_STORAGE_ENV}.${COURSE_STORAGE_BUCKET}/${cloudPath}`
-    const res = await app.getTempFileURL({ fileList: [{ fileID, maxAge: 7200 }] })
+    const res = await app.getTempFileURL({ fileList: [{ fileID: fid, maxAge: 7200 }] })
     const fl = res && res.fileList && res.fileList[0]
     if (fl && (fl.code === 'SUCCESS' || !fl.code) && fl.tempFileURL) return fl.tempFileURL
     if (fl && fl.download_url) return fl.download_url
@@ -184,6 +217,10 @@ async function signVideoUrl(url) {
 async function getCourse(data) {
   const res = await db.collection('courses').where({ id: Number(data.id) }).limit(1).get()
   const course = res.data[0] || null
+  if (course && course.cover) {
+    const signed = await signCloudUrls([course.cover])
+    if (signed[0]) course.cover = signed[0]
+  }
   if (course && Array.isArray(course.episodes)) {
     for (const ep of course.episodes) {
       if (ep && ep.video) ep.video = await signVideoUrl(ep.video)
@@ -3764,8 +3801,9 @@ async function myCourses(data) {
   const role = u && u.role
   if (role === 'admin' || role === 'manager' || role === 'operator' || role === 'viewer' || role === 'staff') {
     const all = await db.collection('courses').limit(200).get()
+    const signedCovers = await signCloudUrls(all.data.map((c) => c.cover))
     // 课时数以实际 episodes 条数为准 (2026-09-09)
-    return ok(all.data.map((c) => ({ ...c, lessons_count: Array.isArray(c.episodes) ? c.episodes.length : 0, progress: 100, _status: '学习中', _favorited: false, _owned: true })))
+    return ok(all.data.map((c, i) => ({ ...c, cover: signedCovers[i] || c.cover, lessons_count: Array.isArray(c.episodes) ? c.episodes.length : 0, progress: 100, _status: '学习中', _favorited: false, _owned: true })))
   }
   const rels = await db.collection('user_courses').where({ uid }).limit(200).get()
   const list = []
@@ -3784,6 +3822,8 @@ async function myCourses(data) {
       })
     }
   }
+  const signedCovers = await signCloudUrls(list.map((c) => c.cover))
+  list.forEach((c, i) => { if (signedCovers[i]) c.cover = signedCovers[i] })
   return ok(list)
 }
 
@@ -6584,16 +6624,10 @@ async function adminOssVideoMigrate(data) {
   if (isVideoOnOss(srcUrl, ossCfg)) return ok({ migrated: true, already: true, video: srcUrl })
 
   try {
-    // 1) 下载源视频 (CloudBase 云存储 CDN URL → 用 getTempFileURL 换签名 URL → fetch 下载)
+    // 1) 下载源视频 (CloudBase 云存储 fileID / 历史 CDN 直链 → getTempFileURL 换签名 URL → fetch 下载)
     let dlUrl = srcUrl
-    if (srcUrl.indexOf('tcb.qcloud.la') !== -1) {
-      const m = srcUrl.match(/https:\/\/[^/]+\.tcb\.qcloud\.la\/(.+)$/)
-      if (m) {
-        const fileID = `cloud://${COURSE_STORAGE_ENV}.${COURSE_STORAGE_BUCKET}/${decodeURIComponent(m[1])}`
-        const tres = await app.getTempFileURL({ fileList: [{ fileID, maxAge: 7200 }] })
-        const fl = tres && tres.fileList && tres.fileList[0]
-        dlUrl = (fl && (fl.tempFileURL || fl.download_url)) || srcUrl
-      }
+    if (_toCloudFileId(srcUrl)) {
+      dlUrl = (await signCloudUrls([srcUrl]))[0] || srcUrl
     }
 
     // 2) 上传到目标对象存储 (腾讯云 COS: PUT 直传带签名; 阿里云 OSS: 同理 PUT)

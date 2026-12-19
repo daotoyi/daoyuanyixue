@@ -1532,7 +1532,7 @@
         </view>
         <view class="f-row" v-if="courseForm.cover">
           <text class="f-label">预览</text>
-          <image class="cover-preview" :src="courseForm.cover" mode="aspectFill"></image>
+          <image class="cover-preview" :src="courseForm._coverUrl || courseForm.cover" mode="aspectFill"></image>
         </view>
         <!-- 兼容单视频字段 -->
         <view class="f-row" v-if="courseForm.video && !(courseForm.episodes && courseForm.episodes.length)">
@@ -1546,7 +1546,7 @@
           <text class="f-label">预览</text>
           <video
             class="video-preview"
-            :src="courseForm.video"
+            :src="courseForm._videoUrl || courseForm.video"
             controls
             style="width: 320rpx; height: 180rpx; border-radius: 10rpx; background: #000"
           ></video>
@@ -3428,9 +3428,10 @@ function uploadCourseCover() {
         const upRes = await storage.uploadFile(filePath, cloudPath)
         const fileID = upRes.fileID || (upRes.file && upRes.file.fileID)
         if (!fileID) throw new Error('上传失败')
-        const url = fileID
-          .replace(/^cloud:\/\/[^\/]+\//, 'https://636c-cloud1-d8gs2k9m311f7272f-1464523137.tcb.qcloud.la/')
-        courseForm.value.cover = url
+        // 2026-12-19 私有桶铁律: 存 cloud:// fileID (显示时 resolveCloudUrl 换签名URL);
+        // 旧写法转 636c CDN 直链 → 私有桶 403, 封面不显示
+        courseForm.value.cover = String(fileID)
+        courseForm.value._coverUrl = await resolveCloudUrl(String(fileID)).catch(() => '')
         uni.showToast({ title: '封面已上传', icon: 'success' })
       } catch (e) {
         uni.showToast({ title: uploadErrMsg(e), icon: 'none' })
@@ -3613,8 +3614,10 @@ function uploadCourseVideo() {
         })
         const fileID = upRes.fileID || (upRes.file && upRes.file.fileID)
         if (!fileID) throw new Error('上传失败')
-        const url = fileID.replace(/^cloud:\/\/[^/]+\//, 'https://636c-cloud1-d8gs2k9m311f7272f-1464523137.tcb.qcloud.la/')
+        // 私有桶铁律: 存 cloud:// fileID, 播放时由 getCourse 服务端换签名 URL
+        const url = String(fileID)
         courseForm.value.video = url
+        courseForm.value._videoUrl = await resolveCloudUrl(url).catch(() => '')
         uni.hideLoading()
         uni.showToast({ title: '视频已上传', icon: 'success' })
         // C/OSS 启用时提示是否搬运到 C/OSS (单视频 → 第一课时)
@@ -4053,7 +4056,8 @@ async function startUpload(ep, filePath, fileSize, fileObj) {
     if (!fileID) throw new Error('上传失败')
     if (ep._uploadGen !== myGen) return // 任务已被取消/急停: 不再写回结果
     console.log('[上传] gen=' + myGen + ' 分片合并完成')
-    const url = fileID.replace(/^cloud:\/\/[^/]+\//, 'https://636c-cloud1-d8gs2k9m311f7272f-1464523137.tcb.qcloud.la/')
+    // 私有桶铁律: 存 cloud:// fileID (播放由服务端 getCourse 签名), 不再转 636c 直链
+    const url = String(fileID)
     // 稳健写回: 优先按 _key 命中当前弹窗活对象, 否则按原对象引用(索引), 弹窗重建/课时重排也不丢视频 (2026-09-02 修复)
     const liveEp = (courseForm.value.episodes || []).find((e) => ep._key && e._key === ep._key)
       || (courseForm.value.episodes || [])[courseForm.value.episodes.indexOf(ep)]
@@ -4442,6 +4446,13 @@ function openCourseForm(c) {
     ? { ...c, episodes: Array.isArray(c.episodes) ? c.episodes.map((e) => ({ ...e, _key: e._key || epKey() })) : (c.video ? [{ _key: epKey(), title: '第1集', video: c.video }] : []) }
     : { id: null, title: '', teacher: '', price: '0.00', ot_price: '', cover: '', category_id: courseActiveCate.value || 1, lessons_count: 0, level: '入门', description: '', episodes: [] }
   showCourse.value = true
+  // 封面预览: cloud:// / 旧直链 → 签名 URL (表单值仍保留原始 fileID, 保存入库的是原值)
+  const rawCover = courseForm.value.cover
+  courseForm.value._coverUrl = ''
+  if (rawCover) resolveCloudUrl(rawCover).then((u) => { if (u && courseForm.value.cover === rawCover) courseForm.value._coverUrl = u }).catch(() => {})
+  const rawVideo = courseForm.value.video
+  courseForm.value._videoUrl = ''
+  if (rawVideo) resolveCloudUrl(rawVideo).then((u) => { if (u && courseForm.value.video === rawVideo) courseForm.value._videoUrl = u }).catch(() => {})
 }
 
 async function saveCourse() {
