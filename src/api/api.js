@@ -98,8 +98,19 @@ function _fromMock(fn) {
 /* 商品图片路径规范化: 后台商品常用 /static/placeholder/xxx.png 占位图
    H5 部署在 /h5/ 子路径, 绝对路径 /static/ 会 404 → 统一换成云托管完整 URL
    (cloud:// 与 http(s) 原样保留, 由各自的签名/直连机制处理) */
+/* 云存储地址归一化: 旧端/历史数据把 cloud:// 转成 636c-xxx.tcb.qcloud.la 直链(私有桶 403),
+   还原成 cloud:// fileID 后才能走签名 URL 显示; 已签名 URL(?sign=)原样保留 */
+const CLOUD_ENV = 'cloud1-d8gs2k9m311f7272f'
+function _normCloudSrc(u) {
+  if (typeof u !== 'string') return u
+  if (/[?&]sign=/.test(u)) return u
+  const m = u.match(/^https?:\/\/([a-z0-9-]+)\.tcb\.qcloud\.la\/(.+)$/i)
+  if (m) return `cloud://${CLOUD_ENV}.${m[1]}/${m[2]}`
+  return u
+}
 function _fixImg(u) {
   if (!u || typeof u !== 'string') return ''
+  u = _normCloudSrc(u)
   if (/^(https?:|cloud:|data:|blob:)/.test(u)) return u
   if (u.startsWith('/static/') || u.startsWith('static/')) return staticUrl(u)
   return u

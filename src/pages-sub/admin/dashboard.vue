@@ -3398,11 +3398,11 @@ const productImages = computed(() =>
 const productImgMap = ref({})
 async function refreshProductImgUrls() {
   const raw = productImages.value
-  const need = raw.filter((u) => u.startsWith('cloud://'))
-  if (!need.length) { productImgMap.value = {}; return }
-  const urls = await Promise.all(need.map((u) => resolveCloudUrl(u).catch(() => '')))
+  if (!raw.length) { productImgMap.value = {}; return }
+  // resolveCloudUrl 已兼容 636c 直链→cloud:// 归一化, 旧数据/旧端上传的直链也能签名显示
+  const urls = await Promise.all(raw.map((u) => resolveCloudUrl(u).catch(() => '')))
   const map = {}
-  need.forEach((u, i) => { if (urls[i]) map[u] = urls[i] })
+  raw.forEach((u, i) => { if (urls[i]) map[u] = urls[i] })
   productImgMap.value = map
 }
 function productImgSrc(u) {

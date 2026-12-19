@@ -6,9 +6,23 @@
 import { fileUrl } from '../api/api'
 
 const _cache = {}
+const CLOUD_ENV = 'cloud1-d8gs2k9m311f7272f'
 
 export function isCloudFile(src) {
   return typeof src === 'string' && src.startsWith('cloud://')
+}
+
+/**
+ * 归一化云存储地址: 历史/旧端把 cloud:// 转成了 636c-xxx.tcb.qcloud.la 直链(私有桶 403),
+ * 这里把直链还原成 cloud:// fileID, 统一走签名 URL 显示。
+ * 已带 ?sign= 的签名 URL、其它 https、/static/ 原样返回。
+ */
+export function normalizeCloudSrc(src) {
+  if (typeof src !== 'string') return src
+  if (/[?&]sign=/.test(src)) return src
+  const m = src.match(/^https?:\/\/([a-z0-9-]+)\.tcb\.qcloud\.la\/(.+)$/i)
+  if (m) return `cloud://${CLOUD_ENV}.${m[1]}/${m[2]}`
+  return src
 }
 
 /**
@@ -21,7 +35,8 @@ export function isCloudFile(src) {
  */
 export async function resolveCloudUrl(src) {
   if (!src || typeof src !== 'string') return ''
-  if (!isCloudFile(src)) return src // https/本地路径原样
+  src = normalizeCloudSrc(src)
+  if (!isCloudFile(src)) return src // 非 cloud 路径原样
   if (_cache[src]) return _cache[src]
   try {
     const res = await fileUrl({ fileList: [src] })
@@ -46,9 +61,10 @@ export async function resolveOrderImages(orders) {
   const seen = new Set()
   orders.forEach((o) => {
     ;(o.items || []).forEach((it) => {
-      if (it && isCloudFile(it.image) && !seen.has(it.image)) {
-        seen.add(it.image)
-        fileList.push(it.image)
+      const n = it && normalizeCloudSrc(it.image)
+      if (isCloudFile(n) && !seen.has(n)) {
+        seen.add(n)
+        fileList.push(n)
       }
     })
   })
@@ -64,7 +80,10 @@ export async function resolveOrderImages(orders) {
     })
     return orders.map((o) => ({
       ...o,
-      items: (o.items || []).map((it) => (urlMap[it.image] ? { ...it, image: urlMap[it.image] } : it)),
+      items: (o.items || []).map((it) => {
+        const n = it && normalizeCloudSrc(it.image)
+        return n && urlMap[n] ? { ...it, image: urlMap[n] } : it
+      }),
     }))
   } catch (e) {
     console.error('[avatar] 订单图片转换失败', e)
@@ -81,10 +100,14 @@ export async function resolveOrderImages(orders) {
  */
 export async function resolveCloudList(list, field = 'avatar') {
   if (!Array.isArray(list) || !list.length) return list
-  const need = list.filter((item) => item && isCloudFile(item[field]))
-  if (!need.length) return list
+  const fileList = []
+  const seen = new Set()
+  list.forEach((item) => {
+    const n = item && normalizeCloudSrc(item[field])
+    if (isCloudFile(n) && !seen.has(n)) { seen.add(n); fileList.push(n) }
+  })
+  if (!fileList.length) return list
   try {
-    const fileList = need.map((item) => item[field])
     const res = await fileUrl({ fileList })
     // 按 fileID 匹配 (服务端返回顺序可能不一致, 不能按 index 对应!)
     const urlMap = {}
@@ -95,8 +118,8 @@ export async function resolveCloudList(list, field = 'avatar') {
       }
     })
     return list.map((item) => {
-      const src = item[field]
-      return urlMap[src] ? { ...item, [field]: urlMap[src] } : item
+      const n = item && normalizeCloudSrc(item[field])
+      return n && urlMap[n] ? { ...item, [field]: urlMap[n] } : item
     })
   } catch (e) {
     console.error('[avatar] 批量转换失败', e)
