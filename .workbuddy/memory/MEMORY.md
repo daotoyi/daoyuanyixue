@@ -101,3 +101,12 @@
 - 隐私接口: manifest requiredPrivateInfos 声明 getLocation/chooseLocation/chooseAddress, 但 2026-11-05 核实**源码无任何 wx/uni 隐私接口调用**(checkout.chooseAddress 是自定义地址列表弹窗) → 无需授权弹窗, 声明属冗余(暂保留)
 - C/OSS 搬运(2026-09-02): 搬代码路径正确(COS v1 预签名 GET→PUT); 报错根因在目标配置/密钥 — Region错/Bucket缺APPID后缀/子账号无PutObject/SecretKey带空格; `db.settings(group='oss')` 缺项→配置不完整; 网关体~100KB → BASE64_GATEWAY_LIMIT=90000 勿调高(高则413)
 - GitHub: https://github.com/daotoyi/daoyuanyixue (HTTPS, keychain PAT); 443 超时先重试; main 与 tag 分开推(git config http.postBuffer 1048576000); 密钥泄漏用 git-filter-repo 抹除后强推
+
+## 商品同步目录 (2026-12-12)
+- 同步目录 `~/Library/CloudStorage/OneDrive-个人/zhenhesheng/zhs-store/`，素材目录 `~/Downloads/00-zhs/zhs-store/`(只读)；均属跨项目，操作前先报路径要用户确认
+- 网站分类/商品数据源：dy-api 公开路由 `categories.list` / `products.list` (`curl -X POST https://club.zhenhesheng.cn/dy-api -d '{"action":"..."}'`)；admin.* 需管理员身份返回 403，不可用于只读同步
+- 结构 = 一级 `NN-分类名/` + 二级 `商品名/` + 图片 `商品名-N.jpg`；新增分类按本地最大编号续编，不与线上 sort 编号强行对应(如 `10-香薰禅修` 与线上 sort10=道家养生 冲突 → 道家养生用 `11-`)
+- 合并铁律：只新增缺失分类/商品目录，不覆盖已有；占位图(`/static/placeholder/`)商品只建空目录，不伪造图片
+- 素材压缩默认：Pillow `ImageOps.exif_transpose` → RGB → 长边≤1600 `LANCZOS` → JPEG q80 optimize/progressive；源目录只读，压缩图写同步目录产品子目录
+- 产品分组不确定时按图片内容推断并在交付时列出待确认项(如画扇=朱砂符扇/道德经书法扇/扇盒扇套)
+

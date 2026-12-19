@@ -143,6 +143,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { onLoad, onShow } from '@dcloudio/uni-app'
 import { getMyCoupons, getMyFavorites, getMyFootprints, rechargeCreate, getOrders } from '../../api/api'
+import { resolveCloudList } from '../../utils/avatar'
 import { useUserStore } from '../../store/index'
 
 const userStore = useUserStore()
@@ -196,8 +197,8 @@ async function load() {
          微信支付的订单不体现。金额一律换算成元宝 (1 元 = 10 元宝) */
       consumeList.value = buildPointsRecords(orders)
     } else if (type.value === 'coupon') list.value = await getMyCoupons({ uid })
-    else if (type.value === 'favorite') list.value = await getMyFavorites({ uid })
-    else if (type.value === 'footprint') list.value = await getMyFootprints({ uid })
+    else if (type.value === 'favorite') list.value = await resolveCloudList(await getMyFavorites({ uid }), 'image')
+    else if (type.value === 'footprint') list.value = await resolveCloudList(await getMyFootprints({ uid }), 'image')
   } catch (e) {
     list.value = []
   }

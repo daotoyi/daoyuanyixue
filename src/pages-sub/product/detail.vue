@@ -240,7 +240,7 @@ onLoad(async (options) => {
         uid: userStore.userInfo.uid,
         product_id: product.value.id,
         name: product.value.name,
-        image: (product.value.images || [])[0] || '',
+        image: (product.value._rawImages && product.value._rawImages[0]) || (product.value.images || [])[0] || '',
         price: product.value.price,
       }).catch(() => {})
     }
@@ -313,7 +313,7 @@ async function toggleCollect() {
       uid: userStore.userInfo.uid,
       product_id: product.value.id,
       name: product.value.name,
-      image: (product.value.images || [])[0] || '',
+      image: (product.value._rawImages && product.value._rawImages[0]) || (product.value.images || [])[0] || '',
       price: product.value.price,
     })
     collected.value = res.favorited

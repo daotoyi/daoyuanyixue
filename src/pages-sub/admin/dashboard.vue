@@ -474,7 +474,7 @@
                 <text class="td w-ops" v-if="canWrite">操作</text>
               </view>
               <view class="tr" v-for="p in productGrouped[productActiveCate] || []" :key="p.id">
-                <image lazy-load class="td w-img thumb" :src="p.images && p.images[0]" mode="aspectFill"></image>
+                <image lazy-load class="td w-img thumb" :src="p._thumb || (p.images && p.images[0])" mode="aspectFill"></image>
                 <text class="td w-name ellipsis">{{ p.name }}</text>
                 <text class="td w-price">¥{{ p.price }}</text>
                 <text class="td w-stock">{{ p.stock }}</text>
@@ -1481,7 +1481,7 @@
             <textarea class="f-textarea" v-model="productForm.imagesText" :maxlength="-1" placeholder="多个图片用逗号分隔，或点下方上传"></textarea>
             <view class="f-img-row">
               <view class="f-img-item" v-for="(u, ui) in productImages" :key="ui">
-                <image lazy-load class="f-img-thumb" :src="u" mode="aspectFill"></image>
+                <image lazy-load class="f-img-thumb" :src="productImgSrc(u)" mode="aspectFill"></image>
                 <text class="f-img-del" @tap="removeProductImg(ui)">✕</text>
               </view>
               <view class="f-img-add" @tap="uploadProductImg">＋ 上传图片</view>
@@ -2098,6 +2098,7 @@ async function loadProductCates() {
   }
   // 加载全部商品并按分类分组
   const list = await adminList({ collection: 'products' })
+  await resolveProductThumbs(list)
   const g = {}
   list.forEach((p) => {
     const key = p.cate_id || 0
@@ -3392,10 +3393,26 @@ const productForm = ref({})
 const productImages = computed(() =>
   (productForm.value.imagesText || '').split(',').map((s) => s.trim()).filter(Boolean)
 )
+/* 预览 URL: cloud:// fileID → 签名 URL (私有桶直连 636c CDN 会 403;
+   imagesText 仍保留原始 fileID, 保存入库的是原值)。按 URL 字符串做 map, 避免手动改 textarea 后错位 */
+const productImgMap = ref({})
+async function refreshProductImgUrls() {
+  const raw = productImages.value
+  const need = raw.filter((u) => u.startsWith('cloud://'))
+  if (!need.length) { productImgMap.value = {}; return }
+  const urls = await Promise.all(need.map((u) => resolveCloudUrl(u).catch(() => '')))
+  const map = {}
+  need.forEach((u, i) => { if (urls[i]) map[u] = urls[i] })
+  productImgMap.value = map
+}
+function productImgSrc(u) {
+  return productImgMap.value[u] || u
+}
 function removeProductImg(i) {
   const arr = (productForm.value.imagesText || '').split(',').map((s) => s.trim()).filter(Boolean)
   arr.splice(i, 1)
   productForm.value.imagesText = arr.join(',')
+  refreshProductImgUrls()
 }
 function uploadCourseCover() {
   uni.chooseImage({
@@ -3431,6 +3448,14 @@ async function resolveCloudListField(list, field = 'cover') {
     if (item && item[field] && !item._coverUrl) {
       item._coverUrl = await resolveCloudUrl(item[field]).catch(() => '')
     }
+  }))
+}
+/* 商品列表缩略图: 首图 cloud:// → _thumb (仅展示用, 原 images 保留供编辑回传) */
+async function resolveProductThumbs(list) {
+  if (!Array.isArray(list) || !list.length) return
+  await Promise.all(list.map(async (p) => {
+    const raw = p && p.images && p.images[0]
+    if (raw && !p._thumb) p._thumb = await resolveCloudUrl(raw).catch(() => '')
   }))
 }
 
@@ -3541,11 +3566,12 @@ function uploadProductImg() {
         const upRes = await storage.uploadFile(filePath, cloudPath)
         const fileID = upRes.fileID || (upRes.file && upRes.file.fileID)
         if (!fileID) throw new Error('上传失败')
-        const url = fileID
-          .replace(/^cloud:\/\/[^/]+\//, 'https://636c-cloud1-d8gs2k9m311f7272f-1464523137.tcb.qcloud.la/')
+        // 2026-12-19 私有桶铁律: 存量 cloud:// fileID (显示时 resolveCloudUrl 换签名URL);
+        // 旧写法把 fileID 换成 636c CDN 直链 → 私有桶一律 403, 商品图不显示
         const arr = (productForm.value.imagesText || '').split(',').map((s) => s.trim()).filter(Boolean)
-        arr.push(url)
+        arr.push(String(fileID))
         productForm.value.imagesText = arr.join(',')
+        await refreshProductImgUrls()
         uni.showToast({ title: '已上传', icon: 'success' })
       } catch (e) {
         uni.showToast({ title: uploadErrMsg(e), icon: 'none' })
@@ -4295,6 +4321,7 @@ function openProductForm(p) {
     ? { ...p, subtitle: p.subtitle || '', imagesText: (p.images || []).join(','), attrsList }
     : { id: null, name: '', subtitle: '', price: '0.00', ot_price: '', stock: 0, cate_id: productActiveCate.value || 1, description: '', imagesText: '', attrsList }
   showProduct.value = true
+  refreshProductImgUrls()
 }
 
 function addAttrRow() {

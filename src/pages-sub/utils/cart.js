@@ -29,7 +29,7 @@ export function addToCart(product, qty = 1) {
       name: product.name,
       subtitle: product.subtitle || '', // 副标题 (与商城列表保持一致)
       price: product.price,
-      image: product.images[0],
+      image: (product._rawImages && product._rawImages[0]) || product.images[0],
       attrs: product.attrs || {},
       // 结算页据此判断是否需要收货地址 (虚拟商品/养生次卡免地址)
       cate_id: Number(product.cate_id) || 0,

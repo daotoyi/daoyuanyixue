@@ -104,17 +104,60 @@ function _fixImg(u) {
   if (u.startsWith('/static/') || u.startsWith('static/')) return staticUrl(u)
   return u
 }
-function _fixProduct(p) {
-  if (!p || typeof p !== 'object') return p
-  const images = Array.isArray(p.images) ? p.images.map(_fixImg) : p.images
-  const image = p.image ? _fixImg(p.image) : p.image
-  const cover = p.cover ? _fixImg(p.cover) : p.cover
-  return { ...p, images, image, cover }
+/* 商品图片 cloud:// → 签名 URL (云存储桶私有读, 直连 636c CDN 一律 403)
+   只做"显示用"转换: 原始值仍放在 _rawImages, 购物车/订单/足迹/收藏入库必须取原始值,
+   否则会把会过期的临时签名 URL 写进数据库 */
+async function _resolveCloudImgs(list) {
+  const need = [...new Set((list || []).filter((u) => typeof u === 'string' && u.startsWith('cloud://')))]
+  if (!need.length) return {}
+  try {
+    const res = await fileUrl({ fileList: need })
+    const map = {}
+    ;((res && res.list) || []).forEach((f) => {
+      if (f.url && f.fileID) map[f.fileID] = f.url
+    })
+    return map
+  } catch (e) {
+    return {}
+  }
 }
-function _fixProductList(res) {
-  if (Array.isArray(res)) return res.map(_fixProduct)
-  if (res && Array.isArray(res.data)) return { ...res, data: res.data.map(_fixProduct) }
-  if (res && Array.isArray(res.list)) return { ...res, list: res.list.map(_fixProduct) }
+/* 收集单个商品里所有 cloud:// 图片 (先做 /static/ 路径规范化) */
+function _collectProductCloud(p, out) {
+  if (!p || typeof p !== 'object') return
+  const arr = []
+  if (Array.isArray(p.images)) p.images.forEach((u) => arr.push(_fixImg(u)))
+  if (p.image) arr.push(_fixImg(p.image))
+  arr.forEach((u) => {
+    if (typeof u === 'string' && u.startsWith('cloud://')) out.push(u)
+  })
+}
+/* 把一次转换结果套到商品上: images/image 换成可显示 URL, 原始值保留在 _rawImages/_rawImage */
+function _applyProductFix(p, map) {
+  if (!p || typeof p !== 'object') return p
+  const rawImages = Array.isArray(p.images) ? p.images.map(_fixImg) : p.images
+  const rawImage = p.image ? _fixImg(p.image) : p.image
+  const cover = p.cover ? _fixImg(p.cover) : p.cover
+  const images = Array.isArray(rawImages) ? rawImages.map((u) => map[u] || u) : rawImages
+  const image = rawImage && map[rawImage] ? map[rawImage] : rawImage
+  return { ...p, images, image, cover, _rawImages: rawImages, _rawImage: rawImage }
+}
+async function _fixProduct(p) {
+  if (!p || typeof p !== 'object') return p
+  const need = []
+  _collectProductCloud(p, need)
+  const map = await _resolveCloudImgs(need)
+  return _applyProductFix(p, map)
+}
+async function _fixProductList(res) {
+  const applyList = async (list) => {
+    const need = []
+    list.forEach((p) => _collectProductCloud(p, need))
+    const map = await _resolveCloudImgs(need)
+    return list.map((p) => _applyProductFix(p, map))
+  }
+  if (Array.isArray(res)) return applyList(res)
+  if (res && Array.isArray(res.data)) return { ...res, data: await applyList(res.data) }
+  if (res && Array.isArray(res.list)) return { ...res, list: await applyList(res.list) }
   return res
 }
 

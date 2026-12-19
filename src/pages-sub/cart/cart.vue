@@ -69,6 +69,7 @@ import {
   getCart, updateQty, toggleSelect, toggleAll as toggleAllSelection, removeByIds,
   getSelectedItems, isAllSelected,
 } from '../utils/cart'
+import { resolveCloudList } from '../../utils/avatar'
 
 const cartList = ref([])
 
@@ -76,8 +77,14 @@ const total = computed(() => getSelectedItems().total)
 const count = computed(() => getSelectedItems().count)
 const allSelected = computed(() => isAllSelected())
 
-function refresh() {
-  cartList.value = getCart()
+let _refreshSeq = 0
+async function refresh() {
+  const seq = ++_refreshSeq
+  const list = getCart()
+  cartList.value = list
+  // 商品图为 cloud:// 时转签名 URL 仅用于展示 (不改本地购物车存储的原始值)
+  const resolved = await resolveCloudList(list, 'image')
+  if (seq === _refreshSeq) cartList.value = resolved
 }
 
 onShow(() => refresh())

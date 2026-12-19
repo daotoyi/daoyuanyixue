@@ -332,7 +332,7 @@ onLoad(async (options) => {
           name: p.name,
           price: String(p.price),
           qty: q,
-          image: (p.images && p.images[0]) || '',
+          image: (p._rawImages && p._rawImages[0]) || (p.images && p.images[0]) || '',
           cate_id: Number(p.cate_id) || 0,
           is_virtual: p.is_virtual === true,
         }]
@@ -343,6 +343,8 @@ onLoad(async (options) => {
     items.value = list
   }
   // 结算清单图片 cloud:// → 签名URL (私有桶铁律, 否则 H5 支付页显示不出)
+  // 原始值留在 _rawImage: 下单入库必须用 cloud:// 原值 (临时签名URL会过期), 订单页展示时再签名
+  items.value = items.value.map((it) => ({ ...it, _rawImage: it.image }))
   items.value = await resolveCloudList(items.value, 'image')
   priceReady.value = true // 商品/课程清单就绪后再显示合计, 避免先闪"免费"
   loadCoupons()
@@ -542,7 +544,7 @@ async function submitOrder() {
   submitting.value = true
   try {
     const order = await createOrder({
-      items: items.value.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty, image: i.image, cate_id: i.cate_id || 0, is_virtual: i.is_virtual === true })),
+      items: items.value.map((i) => ({ id: i.id, name: i.name, price: i.price, qty: i.qty, image: i._rawImage || i.image, cate_id: i.cate_id || 0, is_virtual: i.is_virtual === true })),
       total_price: finalPrice.value,
       coupon_discount: couponDiscount.value,
       coupon_id: selectedCoupon.value ? selectedCoupon.value.id : null,
