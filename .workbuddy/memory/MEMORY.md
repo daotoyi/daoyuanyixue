@@ -116,4 +116,5 @@
 - 后台 dashboard 的 adminList 是原始数据(不过 _fixProduct): 表单预览 `productImgMap`+`productImgSrc(u)`, 列表缩略图 `resolveProductThumbs`→`p._thumb`。
 - 遗留同类 bug: `uploadCourseCover` 仍写 636c 直链(线上课程11封面403); `uploadCourseVideo` 靠 getCourse `signVideoUrl` 兜底。
 - 部署出现「execution attempt 不存在或已关闭」= daemon 会话失效, `mcporter daemon restart` 重跑; deploy 脚本失败也会打印 ✅, 必须看返回体+curl 校验。
+- **旧直链兜底 (v2.2.24)**: 旧端/缓存上传仍会写入 `636c-*.tcb.qcloud.la` 直链; `api.js _normCloudSrc` 和 `avatar.js normalizeCloudSrc` 把 `https?://<bucket>.tcb.qcloud.la/<path>` 还原为 `cloud://cloud1-d8gs2k9m311f7272f.<bucket>/<path>`(已带 `?sign=` 的签名 URL 原样保留), `_fixImg/resolveCloudUrl/resolveCloudList/resolveOrderImages` 均先归一化。新数据仍要求存 `cloud://`。
 
